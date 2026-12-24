@@ -4,10 +4,14 @@ import { reviewFileAccentStyle } from '../lib/reviewView';
 import { ScoreChip } from './ScoreChip';
 import { SourceTrack, type Range } from './SourceTrack';
 
+const EMPTY_RANGES: Range[] = [];
+const EMPTY_VERSION_LABELS: string[] = [];
+
 interface ClipFilmstripItemProps {
   clip: ClipCandidate;
   rank: number;
   decision: ClipDecision;
+  isNew?: boolean;
   timelinePosition?: number;
   versionLabels?: string[];
   /** Other candidates cut from the same source file, drawn on the file track. */
@@ -19,9 +23,10 @@ export function ClipFilmstripItem({
   clip,
   rank,
   decision,
+  isNew = false,
   timelinePosition,
-  versionLabels = [],
-  siblingRanges = [],
+  versionLabels = EMPTY_VERSION_LABELS,
+  siblingRanges = EMPTY_RANGES,
   onToggleInclude,
 }: ClipFilmstripItemProps) {
   const style = reviewFileAccentStyle(clip.file_id);
@@ -33,6 +38,7 @@ export function ClipFilmstripItem({
       className={`clip-filmstrip-item ${decision === 'included' ? 'included' : decision === 'excluded' ? 'excluded' : ''}`}
       data-review-clip={clip.clip_id}
       data-rank={rank}
+      data-new={isNew || undefined}
       style={style}
     >
       <div className="clip-filmstrip-poster" aria-hidden="true">
@@ -41,6 +47,7 @@ export function ClipFilmstripItem({
       </div>
       <div className="clip-filmstrip-info">
         <strong className="clip-source" title={clip.file_name}>{clip.file_name}</strong>
+        {isNew ? <span className="clip-new-chip">New</span> : null}
         <span className="clip-filmstrip-time">
           {formatClock(clip.start_sec)} → {formatClock(clip.end_sec)}
         </span>

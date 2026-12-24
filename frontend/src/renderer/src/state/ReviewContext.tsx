@@ -18,6 +18,7 @@ import {
   activateProject,
   createProject,
   createProjectFromFolder,
+  findMoreClips as requestFindMore,
   getClipsWithFallback,
   getLastOpenedRecentProject,
   getTimelineDocument,
@@ -35,6 +36,7 @@ import {
   undoTimeline,
   updateCloudAiConsent,
   updateSelectedHarness,
+  type FindMoreMode,
   type TimelineDocument,
   type TimelineItem,
   type TimelineSnapshot,
@@ -114,6 +116,11 @@ interface ReviewState {
     params: { format: FormatName } | { profile: AssemblyProfile; targetDurationSec: number },
   ) => Promise<void>;
   rederiveClips: (preferences: ClipGenerationPreferenceUpdate) => Promise<void>;
+  /** Appends Candidate Clips for one Source Video; resolves to how many were added. */
+  findMoreClips: (fileId: string, mode: FindMoreMode) => Promise<number>;
+  findMorePendingFileIds: ReadonlySet<string>;
+  /** Candidate Clips added by the latest successful Find more. */
+  newClipIds: ReadonlySet<string>;
   createUploadProject: () => Promise<void>;
   openProjectFolder: (folderPath: string) => Promise<void>;
   refreshRecentProjects: () => Promise<void>;
@@ -160,6 +167,9 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const [resumingProjectIds, setResumingProjectIds] = useState<Set<string>>(() => new Set());
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [draftFormat, setDraftFormat] = useState<FormatName | null>(null);
+  // One `projectId/fileId` entry per running Find more request.
+  const [findMorePending, setFindMorePending] = useState<ReadonlySet<string>>(() => new Set());
+  const [newClipIds, setNewClipIds] = useState<ReadonlySet<string>>(() => new Set());
 
   // The latest authoritative document, kept in a ref so operation handlers can
   // map a Candidate Clip to its Timeline Item without re-rendering churn.
@@ -168,6 +178,8 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const openStartedRef = useRef(false);
   // The project currently open, so an in-flight response for a previous one is not applied.
   const activeProjectRef = useRef(projectId);
+  // A throwaway empty Map per render is cheaper than a lazy-init branch.
+  // react-doctor-disable-next-line react-doctor/rerender-lazy-ref-init
   const resumePromisesRef = useRef<Map<string, Promise<void>>>(new Map());
   useLayoutEffect(() => {
     activeProjectRef.current = projectId;
@@ -324,6 +336,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     setProfile('cinematic_highlight');
     setTargetDuration(120);
     setDraftFormat(null);
+    setNewClipIds(new Set());
   }, []);
 
   const refreshRecentProjects = useCallback(async () => {
@@ -430,7 +443,17 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     setDecisions({});
     setAcceptedOrder([]);
     setTimelineItems([]);
+    setNewClipIds(new Set());
   }, []);
+
+  // Unlike setClips, keeps decisions, order, trims and Timeline Items.
+  const applyClipLibrary = useCallback(
+    (nextClips: ClipCandidate[], nextStats: ClipGenerationStats | null) => {
+      setClipCandidates(nextClips);
+      setGenerationStats(nextStats);
+    },
+    [],
+  );
 
   const applyAnalysisResult = useCallback(
     (result: AnalysisResult) => {
@@ -515,6 +538,41 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     },
     [applyAnalysisResult, projectId],
   );
+
+  const findMoreClips = useCallback(
+    async (fileId: string, mode: FindMoreMode): Promise<number> => {
+      if (!projectId) return 0;
+      const requested = projectId;
+      const key = `${requested}/${fileId}`;
+      setFindMorePending((current) => new Set(current).add(key));
+      try {
+        const result = await requestFindMore(requested, fileId, mode);
+        if (activeProjectRef.current === requested) {
+          applyClipLibrary(result.clips, result.generation_stats ?? null);
+          setNewClipIds(new Set(result.added_clip_ids));
+          // The candidate list is part of the Review context fingerprint.
+          await refreshTimelineDocument();
+        }
+        return result.added_count;
+      } finally {
+        setFindMorePending((current) => {
+          const next = new Set(current);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [applyClipLibrary, projectId, refreshTimelineDocument],
+  );
+
+  const findMorePendingFileIds = useMemo(() => {
+    const prefix = `${projectId}/`;
+    const fileIds = new Set<string>();
+    for (const key of findMorePending) {
+      if (key.startsWith(prefix)) fileIds.add(key.slice(prefix.length));
+    }
+    return fileIds;
+  }, [findMorePending, projectId]);
 
   const include = useCallback(
     (clipId: string) => {
@@ -722,6 +780,9 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       draftFormat,
       regenerateDraft,
       rederiveClips,
+      findMoreClips,
+      findMorePendingFileIds,
+      newClipIds,
       createUploadProject,
       openProjectFolder,
       refreshRecentProjects,
@@ -777,6 +838,9 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
       draftFormat,
       regenerateDraft,
       rederiveClips,
+      findMoreClips,
+      findMorePendingFileIds,
+      newClipIds,
       createUploadProject,
       openProjectFolder,
       refreshRecentProjects,

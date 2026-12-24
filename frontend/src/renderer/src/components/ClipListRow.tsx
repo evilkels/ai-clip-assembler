@@ -4,10 +4,14 @@ import { reviewFileAccentStyle } from '../lib/reviewView';
 import { ScoreChip } from './ScoreChip';
 import { SourceTrack, type Range } from './SourceTrack';
 
+const EMPTY_RANGES: Range[] = [];
+const EMPTY_VERSION_LABELS: string[] = [];
+
 interface ClipListRowProps {
   clip: ClipCandidate;
   rank: number;
   decision: ClipDecision;
+  isNew?: boolean;
   timelinePosition?: number;
   versionLabels?: string[];
   siblingRanges?: Range[];
@@ -20,9 +24,10 @@ export function ClipListRow({
   clip,
   rank,
   decision,
+  isNew = false,
   timelinePosition,
-  versionLabels = [],
-  siblingRanges = [],
+  versionLabels = EMPTY_VERSION_LABELS,
+  siblingRanges = EMPTY_RANGES,
   fileClipIndex,
   fileClipCount,
   onToggleInclude,
@@ -37,6 +42,7 @@ export function ClipListRow({
       className={`clip-list-row ${decision === 'included' ? 'included' : decision === 'excluded' ? 'excluded' : ''}`}
       data-review-clip={clip.clip_id}
       data-rank={rank}
+      data-new={isNew || undefined}
       style={style}
     >
       <div className="clip-list-poster" aria-hidden="true">
@@ -47,6 +53,7 @@ export function ClipListRow({
         <div className="clip-source-row">
           <span className="clip-file-dot" title="Source file" />
           <strong className="clip-source">{clip.file_name}</strong>
+          {isNew ? <span className="clip-new-chip">New</span> : null}
           {fileClipCount && fileClipCount > 1 ? (
             <span className="clip-file-group">
               {fileClipIndex} of {fileClipCount} from this file

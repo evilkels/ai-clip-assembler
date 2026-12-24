@@ -20,7 +20,14 @@ import type {
   VideoMetadata,
 } from '../types/clip';
 import { mockClips } from './mockClips';
-import type { AiFailure, ClipSuggestion, DiagnosticsResult, ScriptRun } from '../types/generated';
+import type {
+  AiFailure,
+  ClipSuggestion,
+  DiagnosticsResult,
+  FindMoreClipsRequest,
+  FindMoreClipsResponse as BackendFindMoreClipsResponse,
+  ScriptRun,
+} from '../types/generated';
 import type { VersionSet } from '../types/version';
 import type { ReviewModelAccountStatus } from '../../../shared/reviewModelAuth';
 import type { UpdateStatus } from '../../../shared/updateStatus';
@@ -471,6 +478,35 @@ export async function rederiveClips(
     generation_stats: raw.generation_stats,
     metadata: raw.metadata,
   };
+}
+
+export type FindMoreMode = FindMoreClipsRequest['mode'];
+
+export interface FindMoreClipsResponse
+  extends Omit<BackendFindMoreClipsResponse, 'clips' | 'generation_stats'> {
+  clips: ClipCandidate[];
+  generation_stats?: ClipGenerationStats | null;
+}
+
+export async function findMoreClips(
+  projectId: string,
+  fileId: string,
+  mode: FindMoreMode,
+): Promise<FindMoreClipsResponse> {
+  const request: FindMoreClipsRequest = { file_id: fileId, mode };
+  const res = await fetch(`${backendUrl()}/projects/${projectId}/clips/find-more`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail ?? `Find more failed: ${res.status}`);
+  }
+  const raw = (await res.json()) as Omit<FindMoreClipsResponse, 'clips'> & {
+    clips: BackendClipSuggestion[];
+  };
+  return { ...raw, clips: raw.clips.map(mapBackendClip) };
 }
 
 export interface SavedTimelineEntry {

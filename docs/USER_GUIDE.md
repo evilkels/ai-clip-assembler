@@ -80,8 +80,10 @@ Click it again for more.
   marked as fallback.
 - **Longer clips** looks for steady stretches longer than your longest clip
   setting, up to twice that length. A longer clip can contain a shorter one you
-  already have. The automatic draft never uses both, but if you add both to the
-  Timeline yourself, that footage plays twice.
+  already have. The automatic draft never uses both. After **Longer clips**,
+  though, rule-based Suggested cuts and AI Versions may pick a longer clip and
+  its shorter sibling, and you can add both to the Timeline yourself. Then the
+  same footage plays twice.
 
 New clips carry a **New** chip until your next Find more. Find more uses the
 analysis already on disk, so it is quick and calls no AI; the new clips are
@@ -90,6 +92,10 @@ include and exclude choices and Undo history stay as they are. Suggested cuts
 made earlier are marked as out of date, because there are now more clips to
 choose from. Analyzing that video again, or regenerating clips on Import,
 rebuilds its clips and can drop the ones Find more added.
+
+**Find more** is unavailable while analysis or AI scoring runs. If you choose it
+then, nothing is added and the status line says why; try again when the run has
+finished.
 
 A video you have not analyzed yet has **Find more** switched off: analyze it on
 the Import step first.

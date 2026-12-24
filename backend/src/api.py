@@ -966,6 +966,10 @@ async def find_more(project_id: str, request: FindMoreClipsRequest):
     video = next((v for v in project.get("videos", []) if v["file_id"] == request.file_id), None)
     if video is None:
         raise HTTPException(status_code=404, detail="Source Video not found")
+    # A running analysis or AI scoring writes its own library snapshot back
+    # when it finishes, which would drop anything appended here.
+    if (project.get("analysis_progress") or {}).get("phase") == "analyzing":
+        raise HTTPException(status_code=409, detail="Analysis already in progress for this project")
     entry = ((project.get("frame_scores") or {}).get("per_file") or {}).get(request.file_id)
     if entry is None:
         raise HTTPException(

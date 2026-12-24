@@ -139,6 +139,13 @@ test('Longer clips with nothing to add says so', async ({ page }) => {
   );
   await chooseFindMore(row, 'More clips');
   await expect(status).toHaveText('Analyze this video first');
+
+  await page.unroute(FIND_MORE);
+  await page.route(FIND_MORE, (route) =>
+    route.fulfill({ status: 409, json: { detail: 'Analysis already in progress for this project' } }),
+  );
+  await chooseFindMore(row, 'More clips');
+  await expect(status).toHaveText('Analysis already in progress for this project');
 });
 
 test('Two rows can find more at once', async ({ page }) => {

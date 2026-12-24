@@ -3771,6 +3771,18 @@ def test_find_more_rejects_unknown_project_unknown_video_and_unanalyzed_video(mo
     assert unanalyzed.json()["detail"] == "Analyze this video first; its cached frame scores are not available"
 
 
+@pytest.mark.parametrize("step", ["starting", "scoring_clips"])
+def test_find_more_returns_409_while_analysis_or_ai_scoring_runs(monkeypatch, tmp_path, step):
+    client, project_id, _analysis, analyzed = analyzed_project_with_footage_left_over(monkeypatch, tmp_path)
+    api.projects[project_id]["analysis_progress"] = {"phase": "analyzing", "step": step}
+
+    response = find_more(client, project_id)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Analysis already in progress for this project"
+    assert len(api.projects[project_id]["clips"]) == len(analyzed["clips"])
+
+
 def test_find_more_appends_clips_from_cached_scores_only(monkeypatch, tmp_path):
     client, project_id, analysis, analyzed = analyzed_project_with_footage_left_over(monkeypatch, tmp_path)
     library_ids = [clip["clip_id"] for clip in analyzed["clips"]]

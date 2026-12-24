@@ -93,8 +93,10 @@ What the code does today (verified 2026-10-08):
   whose length is `<= longer_min`, so only earlier Longer results block a
   window. Overlap with shorter
   existing clips is intended: a longer take naturally contains them, the
-  `clip_id` differs, and the draft and Timeline overlap guards keep both out
-  of one edit. The library shows the highest-scored clip per Look Group, so a
+  `clip_id` differs, and the overlap guard in `build_draft_timeline` keeps
+  both out of the automatic draft. That is the only guard: the Timeline,
+  Suggested cuts and AI Versions do not check overlap, so they can hold both
+  and play the same footage twice. The library shows the highest-scored clip per Look Group, so a
   longer take may share a group with its shorter sibling; that is existing
   behaviour.
 - **D6 Merge.** The endpoint does not call `finalize_clip_set`. It drops new

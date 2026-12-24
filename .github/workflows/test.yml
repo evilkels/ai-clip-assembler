@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     name: Typecheck, lint, unit and browser tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Without this the job inherits GitHub's 6-hour default. The whole job
     # normally finishes in under 7 minutes, so a hung browser test would
     # otherwise burn a runner for most of a day before anyone saw a red tick.

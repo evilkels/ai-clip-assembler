@@ -2,6 +2,7 @@ from src.clip_assembly import (
     AssemblyPreferences,
     assemble_smooth_clips,
     candidate_windows,
+    find_more_clips,
     select_windows,
 )
 from src.models import FrameScore
@@ -322,3 +323,91 @@ def test_scene_cap_scales_with_scene_length():
     assert result.metadata["generation_stats"]["scenes_at_cap"] == 1
     spans = sorted((clip.start_sec, clip.end_sec) for clip in result.clips)
     assert all(earlier[1] <= later[0] for earlier, later in zip(spans, spans[1:]))
+
+
+FIND_MORE_PREFERENCES = AssemblyPreferences(
+    min_clip_duration_sec=3,
+    max_clip_duration_sec=10,
+    max_clips_per_scene=1,
+)
+FIND_MORE_BOUNDS = {0: (0.0, 61.0)}
+
+
+def two_steady_runs():
+    """61 s in one Scene: steady at 0-19 and 26-60, shaky at 20-25."""
+    return [frame(second, 4.0 if 20 <= second <= 25 else 9.0, scene_id=0) for second in range(61)]
+
+
+def library_ranges(frames):
+    library = assemble_smooth_clips(
+        "file-1", "DJI_0001.MP4", frames, FIND_MORE_PREFERENCES, scene_bounds=FIND_MORE_BOUNDS
+    )
+    return ranges(library.clips)
+
+
+def find_more(frames, *, mode="more", exclude=()):
+    return find_more_clips(
+        "file-1",
+        "DJI_0001.MP4",
+        frames,
+        FIND_MORE_PREFERENCES,
+        mode=mode,
+        exclude=exclude,
+        scene_bounds=FIND_MORE_BOUNDS,
+    )
+
+
+def overlaps(first, second):
+    return first[0] < second[1] and first[1] > second[0]
+
+
+def assert_disjoint(spans):
+    spans = sorted(spans)
+    assert all(not overlaps(earlier, later) for earlier, later in zip(spans, spans[1:]))
+
+
+def test_find_more_returns_up_to_three_ranges_outside_the_library():
+    frames = two_steady_runs()
+    existing = library_ranges(frames)
+    assert existing == [(0, 10), (26, 36)]
+
+    clips = find_more(frames, exclude=existing)
+
+    assert ranges(clips) == [(36, 46), (46, 56), (10, 19)]
+    assert all("fallback" not in clip.tags for clip in clips)
+    assert not any(overlaps(found, old) for found in ranges(clips) for old in existing)
+    assert_disjoint(ranges(clips))
+    assert {(clip.file_id, clip.file_name) for clip in clips} == {("file-1", "DJI_0001.MP4")}
+    assert [clip.clip_id for clip in find_more(frames, exclude=existing)] == [clip.clip_id for clip in clips]
+
+
+def test_find_more_tops_up_with_honest_fallback_windows():
+    clips = find_more(two_steady_runs(), exclude=[(0.0, 20.0), (25.0, 61.0)])
+
+    assert ranges(clips) == [(20, 25)]
+    assert "fallback" in clips[0].tags
+    assert clips[0].smoothness_score == 4.0
+
+
+def test_find_more_returns_nothing_when_footage_is_exhausted():
+    assert find_more(two_steady_runs(), exclude=[(0.0, 61.0)]) == []
+
+
+def test_find_longer_returns_windows_longer_than_max_and_overlaps_short_clips():
+    frames = two_steady_runs()
+    existing = library_ranges(frames)
+
+    clips = find_more(frames, mode="longer", exclude=existing)
+
+    assert set(ranges(clips)) == {(0, 19), (26, 46), (46, 60)}
+    assert all(10 < clip.duration_sec <= 20 for clip in clips)
+    assert any(overlaps(found, old) for found in ranges(clips) for old in existing)
+    assert_disjoint(ranges(clips))
+    # Earlier Longer results do block a window; the short library clips do not.
+    assert find_more(frames, mode="longer", exclude=existing + ranges(clips)) == []
+
+
+def test_find_longer_returns_nothing_without_long_steady_runs():
+    frames = [frame(second, 4.0 if second % 8 == 0 else 9.0, scene_id=0) for second in range(61)]
+
+    assert find_more(frames, mode="longer") == []

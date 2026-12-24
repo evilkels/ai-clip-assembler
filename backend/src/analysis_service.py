@@ -458,7 +458,7 @@ def _cached_embedding_for_clip(clip: dict, cached: dict) -> Optional[list]:
     return best_match
 
 
-def _assign_look_groups(clips: list[dict], project: dict) -> None:
+def assign_cached_look_groups(clips: list[dict], project: dict) -> None:
     """Attach each clip's persisted embedding (if any), cluster into Look
     Groups, then drop the transient "embedding" key from the clip dicts.
 
@@ -492,7 +492,7 @@ def finalize_clip_set(
         if clip.get("file_id") not in analyzed_file_ids
     )
     enrich_clips({"clips": all_clips, "videos": project["videos"]})
-    _assign_look_groups(all_clips, project)
+    assign_cached_look_groups(all_clips, project)
     ranked_clips = sorted(all_clips, key=lambda clip: clip["overall_score"], reverse=True)
     existing_timeline = project.get("timeline")
     existing_clips = project.get("clips", [])

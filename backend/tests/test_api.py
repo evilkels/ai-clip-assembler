@@ -15,6 +15,7 @@ from src import api, review_agent
 from src.clip_assembly import AssemblyPreferences
 from src.frame_extraction import FFmpegUnavailableError
 from src.models import (
+    FindMoreClipsResponse,
     AssemblyResult,
     ClipSuggestion,
     FrameSample,
@@ -3721,3 +3722,132 @@ def test_results_save_failure_keeps_previous_project_in_memory_and_on_disk(monke
     assert "Could not save results.json" in response.json()["detail"]
     assert api.projects[project_id] == before
     assert project_store.analysis_results_path(tmp_path).read_bytes() == saved
+
+
+def analyzed_project_with_footage_left_over(monkeypatch, tmp_path):
+    """Two Source Videos; only the first is analyzed, with footage left over."""
+    api.projects.clear()
+    project_folder = tmp_path / "footage"
+    project_folder.mkdir()
+    (project_folder / "DJI_0042.MP4").write_bytes(b"video")
+    (project_folder / "DJI_0043.MP4").write_bytes(b"video")
+    client = TestClient(api.app)
+    project_id = client.post(
+        "/projects/from-folder",
+        json={"folder_path": str(project_folder)},
+    ).json()["project_id"]
+    frames = [scored_frame(second, scene_id=1) for second in range(61)]
+    stub_expensive_analysis(monkeypatch, frames, [api.SceneBoundary(scene_id=1, start_sec=0.0, end_sec=61.0)])
+    analyzed = client.post(
+        f"/projects/{project_id}/analyze",
+        json={
+            "project_id": project_id,
+            "harness_id": "manual",
+            "preferences": {"max_clip_duration_sec": 10, "max_clips_per_scene": 1},
+            "file_ids": ["DJI_0042.MP4"],
+        },
+    )
+    assert analyzed.status_code == 200
+    return client, project_id, project_folder / "clipassembler" / "analysis", analyzed.json()
+
+
+def find_more(client, project_id, file_id="DJI_0042.MP4", mode="more"):
+    return client.post(
+        f"/projects/{project_id}/clips/find-more",
+        json={"file_id": file_id, "mode": mode},
+    )
+
+
+def test_find_more_rejects_unknown_project_unknown_video_and_unanalyzed_video(monkeypatch, tmp_path):
+    client, project_id, _analysis, _analyzed = analyzed_project_with_footage_left_over(monkeypatch, tmp_path)
+
+    unknown_project = find_more(client, "missing")
+    unknown_video = find_more(client, project_id, file_id="DJI_9999.MP4")
+    unanalyzed = find_more(client, project_id, file_id="DJI_0043.MP4")
+
+    assert (unknown_project.status_code, unknown_project.json()["detail"]) == (404, "Project not found")
+    assert (unknown_video.status_code, unknown_video.json()["detail"]) == (404, "Source Video not found")
+    assert unanalyzed.status_code == 422
+    assert unanalyzed.json()["detail"] == "Analyze this video first; its cached frame scores are not available"
+
+
+def test_find_more_appends_clips_from_cached_scores_only(monkeypatch, tmp_path):
+    client, project_id, analysis, analyzed = analyzed_project_with_footage_left_over(monkeypatch, tmp_path)
+    library_ids = [clip["clip_id"] for clip in analyzed["clips"]]
+    scores_before = (analysis / "frame_scores.json").read_bytes()
+
+    def forbidden(**_kwargs):
+        raise AssertionError("Find more must use cached analysis only")
+
+    monkeypatch.setattr(api, "run_vidstabdetect", forbidden)
+    monkeypatch.setattr(api, "extract_frames", forbidden)
+
+    response = find_more(client, project_id)
+
+    assert response.status_code == 200
+    body = response.json()
+    FindMoreClipsResponse.model_validate(body)
+    assert (body["project_id"], body["file_id"], body["mode"]) == (project_id, "DJI_0042.MP4", "more")
+    assert body["added_count"] == 3
+    assert len(body["added_clip_ids"]) == 3
+    ids = [clip["clip_id"] for clip in body["clips"]]
+    assert sorted(ids) == sorted(library_ids + body["added_clip_ids"])
+    scores = [clip["overall_score"] for clip in body["clips"]]
+    assert scores == sorted(scores, reverse=True)
+    assert all(isinstance(clip["look_group"], int) for clip in body["clips"])
+    assert all("embedding" not in clip for clip in body["clips"])
+    saved = json.loads((analysis / "results.json").read_text(encoding="utf-8"))
+    assert [clip["clip_id"] for clip in saved["clips"]] == ids
+    before_stats = analyzed["generation_stats"]
+    stats = body["generation_stats"]
+    for key in ("candidates_generated", "candidates_kept"):
+        assert stats["totals"][key] == before_stats["totals"][key] + 3
+        assert stats["per_file"]["DJI_0042.MP4"][key] == before_stats["per_file"]["DJI_0042.MP4"][key] + 3
+    assert saved["generation_stats"] == stats
+    assert (analysis / "frame_scores.json").read_bytes() == scores_before
+
+
+def test_find_more_leaves_timeline_decisions_and_undo_history_alone(monkeypatch, tmp_path):
+    client, project_id, analysis, analyzed = analyzed_project_with_footage_left_over(monkeypatch, tmp_path)
+    clip_id = analyzed["clips"][0]["clip_id"]
+    excluded = _op(client, project_id, "exclude", clip_id=clip_id).json()["document"]
+    assert _op(client, project_id, "include", clip_id=clip_id).status_code == 200
+    before = client.get(f"/projects/{project_id}/timeline/document").json()
+    timeline_before = (analysis / "timeline.json").read_bytes()
+
+    assert find_more(client, project_id).json()["added_count"] == 3
+
+    after = client.get(f"/projects/{project_id}/timeline/document").json()
+    assert json.dumps(after["document"]) == json.dumps(before["document"])
+    assert after["sequence_fingerprint"] == before["sequence_fingerprint"]
+    # The candidate list is part of the Review context, so older Versions go stale.
+    assert after["review_context_fingerprint"] != before["review_context_fingerprint"]
+    assert (analysis / "timeline.json").read_bytes() == timeline_before
+    undone = client.post(f"/projects/{project_id}/timeline/undo").json()["document"]
+    assert (undone["items"], undone["decisions"]) == (excluded["items"], excluded["decisions"])
+
+
+def test_find_more_keeps_appending_without_duplicates_until_nothing_is_left(monkeypatch, tmp_path):
+    client, project_id, _analysis, _analyzed = analyzed_project_with_footage_left_over(monkeypatch, tmp_path)
+
+    responses = []
+    for _ in range(12):
+        responses.append(find_more(client, project_id))
+        if responses[-1].json()["added_count"] == 0:
+            break
+
+    assert [response.status_code for response in responses] == [200] * len(responses)
+    last = responses[-1].json()
+    assert (last["added_count"], last["added_clip_ids"]) == (0, [])
+    ids = [clip["clip_id"] for clip in last["clips"]]
+    assert len(ids) == len(set(ids))
+
+
+def test_find_longer_appends_clips_longer_than_the_library_maximum(monkeypatch, tmp_path):
+    client, project_id, _analysis, _analyzed = analyzed_project_with_footage_left_over(monkeypatch, tmp_path)
+
+    body = find_more(client, project_id, mode="longer").json()
+
+    added = [clip for clip in body["clips"] if clip["clip_id"] in body["added_clip_ids"]]
+    assert body["added_count"] == len(added) > 0
+    assert all(clip["duration_sec"] > 10 for clip in added)

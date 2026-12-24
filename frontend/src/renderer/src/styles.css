@@ -3002,6 +3002,15 @@ a {
   color: var(--accent-ink);
   font-size: 10px;
   font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* On a grid card it sits on the thumbnail, so it cannot crowd out the file name. */
+.clip-thumb > .clip-new-chip {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
 }
 
 .clip-look-group-badge {

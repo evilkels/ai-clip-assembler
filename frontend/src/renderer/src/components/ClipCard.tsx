@@ -175,6 +175,7 @@ export function ClipCard({
     <div className={cls} style={accentStyle} data-new={isNew || undefined}>
       <div className="clip-thumb">
         <span className="clip-thumb-rank">#{rank}</span>
+        {isNew && <span className="clip-new-chip">New</span>}
         {draftPosition !== undefined && (
           <span className="clip-thumb-draft" title="Position in the current timeline">
             ◆ Timeline #{draftPosition}
@@ -270,7 +271,6 @@ export function ClipCard({
         <div className="clip-source-row">
           <span className="clip-file-dot" title="Source file" />
           <strong className="clip-source">{clip.file_name}</strong>
-          {isNew && <span className="clip-new-chip">New</span>}
           <SourceAudioBadge hasAudio={sourceAudio.hasAudio} channels={sourceAudio.channels} />
           {hasSiblings && (
             <span className="clip-file-group">

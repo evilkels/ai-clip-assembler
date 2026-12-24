@@ -93,8 +93,10 @@ What the code does today (verified 2026-10-08):
   whose length is `<= longer_min`, so only earlier Longer results block a
   window. Overlap with shorter
   existing clips is intended: a longer take naturally contains them, the
-  `clip_id` differs, and the draft and Timeline overlap guards keep both out
-  of one edit. The library shows the highest-scored clip per Look Group, so a
+  `clip_id` differs, and the overlap guard in `build_draft_timeline` keeps
+  both out of the automatic draft. That is the only guard: the Timeline,
+  Suggested cuts and AI Versions do not check overlap, so they can hold both
+  and play the same footage twice. The library shows the highest-scored clip per Look Group, so a
   longer take may share a group with its shorter sibling; that is existing
   behaviour.
 - **D6 Merge.** The endpoint does not call `finalize_clip_set`. It drops new
@@ -148,7 +150,7 @@ What the code does today (verified 2026-10-08):
 
 ## Phase 1: Backend
 
-- [ ] 1.1 Add tests for `find_more_clips`. Done when the tests below exist in
+- [x] 1.1 Add tests for `find_more_clips`. Done when the tests below exist in
   `backend/tests/test_clip_assembly.py` and fail because the function does
   not exist.
   - Fixture: 61 frames 0–60 s, smoothness 9.0 except 20–25 s at 4.0 (two
@@ -173,13 +175,13 @@ What the code does today (verified 2026-10-08):
     `{(0, 19), (26, 46), (46, 60)}`; every `duration_sec` is in `(10, 20]`;
     at least one overlaps a 10 s library clip; none overlaps another result.
   - `test_find_longer_returns_nothing_without_long_steady_runs`: a frame at
-    4.0 every 8 s → `[]`.
-- [ ] 1.2 Implement `find_more_clips`. Done when 1.1 passes. (after 1.1)
+    4.0 every 8 s → `[]`. (PR #116)
+- [x] 1.2 Implement `find_more_clips`. Done when 1.1 passes. (after 1.1)
   - `clip_assembly.find_more_clips(file_id, file_name, frames, preferences, *, mode, exclude, scene_bounds=None, source_duration_sec=None, limit=FIND_MORE_LIMIT) -> list[ClipSuggestion]`
     per D4 and D5, reusing `candidate_runs`, `candidate_windows`,
     `select_windows` and `make_clip`. Extract the scene-end clamp from
-    `assemble_smooth_clips` into a helper both functions use.
-- [ ] 1.3 Add endpoint tests. Done when
+    `assemble_smooth_clips` into a helper both functions use. (PR #116)
+- [x] 1.3 Add endpoint tests. Done when
   `cd backend && PYTHONPATH=. .venv/bin/python -m pytest tests/test_api.py -k find_more -q`
   fails on a missing route. (after 1.2)
   - Build a folder project with two stubbed files the way
@@ -193,17 +195,17 @@ What the code does today (verified 2026-10-08):
     can still be undone after it; `document.decisions` is unchanged; a second
     identical call adds no duplicate ids; when nothing is left the response
     is 200 with `added_count == 0`; `frame_scores.json` is unchanged; a
-    monkeypatched `run_vidstabdetect` and `extract_frames` are never called.
-- [ ] 1.4 Implement the endpoint and models. Done when 1.3 passes and
+    monkeypatched `run_vidstabdetect` and `extract_frames` are never called. (PR #116)
+- [x] 1.4 Implement the endpoint and models. Done when 1.3 passes and
   `npm run gen:types && npm run check:types-fresh` succeed from `frontend/`.
   (after 1.3)
   - Models per D1 in `backend/src/models.py`; route in `backend/src/api.py`
     next to `rederive_clips`; merge per D6; rename `_assign_look_groups` to
-    `assign_cached_look_groups` and update its callers.
+    `assign_cached_look_groups` and update its callers. (PR #116)
 
 ## Phase 2: Review Board
 
-- [ ] 2.1 Add a failing Playwright spec. Done when
+- [x] 2.1 Add a failing Playwright spec. Done when
   `cd frontend && npx playwright test e2e/find-more-clips.spec.ts` fails
   because the strip does not exist.
   - Real backend through `setupReview(page, { videos: [fixtureVideo('find-more-a', 'slateblue', 12), fixtureVideo('find-more-b', 'seagreen', 8)] })`;
@@ -223,31 +225,33 @@ What the code does today (verified 2026-10-08):
   - `Longer clips with nothing to add says so`: fulfil with `added_count: 0`;
     assert the status
     `No longer steady stretches in find-more-a.mp4 — try More clips` and the
-    button is enabled again.
-- [ ] 2.2 Add the client call and Review state. Done when
+    button is enabled again. (PR #116)
+- [x] 2.2 Add the client call and Review state. Done when
   `npm run typecheck` passes with `findMoreClips`, `findMorePendingFileIds`
   and `applyClipLibrary` in place per D10, and the 2.1 spec gains
   `Two rows can find more at once`: hold both routed requests, release the
-  second first, and assert only the second row's button is enabled again. (after 2.1)
-- [ ] 2.3 Add the strip and copy. Done when 2.1 passes and
+  second first, and assert only the second row's button is enabled again. (after 2.1) (PR #116)
+- [x] 2.3 Add the strip and copy. Done when 2.1 passes and
   `npx playwright test e2e/review-browser-redesign.spec.ts` still passes.
   (after 2.2)
   - `SourceVideoStrip.tsx` per D9; styles in `styles.css` next to
     `.source-clips-head`; menu closes on Escape, outside click and after a
-    choice; focus returns to the button.
+    choice; focus returns to the button. (PR #116)
 - [ ] 2.4 Run the PR gate. Done when `npm run lint`, `npm run typecheck`,
   `npm run test:backend`, `npm run test:main`, `npm run test:e2e` and
   `npm run build` pass from `frontend/`. (after 2.3)
+  Open in PR #116: the eight Review snapshots in `visual-conformance.spec.ts`
+  still show the board without the strip; their baselines need regenerating.
 
 ## Phase 3: Docs
 
-- [ ] 3.1 Document the feature. Done when `../USER_GUIDE.md` has a
+- [x] 3.1 Document the feature. Done when `../USER_GUIDE.md` has a
   `Find more clips` section (what More and Longer do, that they use the
   analysis already on disk, and that the Timeline is untouched) and
-  `frontend/e2e/README.md` lists `find-more-clips.spec.ts`.
-- [ ] 3.2 Close the loop. Done when `done/028-find-more-clips-from-source-video.md`
+  `frontend/e2e/README.md` lists `find-more-clips.spec.ts`. (PR #116)
+- [x] 3.2 Close the loop. Done when `done/028-find-more-clips-from-source-video.md`
   says under its banner `Replaced by [019](../019-clip-library-generation-and-expansion.md) on <date>`
-  and `python3 scripts/plans.py sync` runs clean.
+  and `python3 scripts/plans.py sync` runs clean. (PR #116)
 
 ## Human tasks
 

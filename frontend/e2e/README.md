@@ -24,6 +24,7 @@ hand.
 | --- | --- | --- |
 | `app-shell-layout.spec.ts` | The project shell keeps its layout, status bar, update notice, and sidebar controls in place. | Real backend; desktop bridge stubbed; no analysis |
 | `compare-versions.spec.ts` | An Editor compares proposed versions, focuses one, and adopts its complete timeline. | Real backend; Review session and turn responses stubbed |
+| `find-more-clips.spec.ts` | An Editor finds more and longer Candidate Clips for one Source Video while the Timeline stays as it is. | Real backend; Find more responses adjusted, one error stubbed |
 | `import-workflow-redesign.spec.ts` | An Editor browses source videos, filters and selects them, and follows analysis progress. | Stubbed |
 | `playwriter-preview.spec.ts` | An Editor imports and analyzes footage, proves Review playback advances, then loads the Timeline preview. | Real |
 | `preview-audio.spec.ts` | An Editor changes preview audio and sees the preference carry between Review and Timeline. | Real |

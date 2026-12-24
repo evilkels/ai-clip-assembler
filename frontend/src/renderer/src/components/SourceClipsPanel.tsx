@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildVideoMediaUrl } from '../api/client';
 import type { ClipCandidate, ClipGenerationStats } from '../types/clip';
 import type { ReviewClipRecord, ReviewFilters, ReviewViewMode } from '../lib/reviewView';
 import { ClipCard } from './ClipCard';
 import { ClipFilmstripItem } from './ClipFilmstripItem';
 import { ClipListRow } from './ClipListRow';
+import { SourceVideoStrip } from './SourceVideoStrip';
 import { ViewModeSwitcher } from './ViewModeSwitcher';
+import { useReview } from '../state/ReviewContext';
 
 interface LookGroup {
   key: string;
@@ -79,6 +81,10 @@ export function SourceClipsPanel({
   onInclude,
   onExclude,
 }: SourceClipsPanelProps) {
+  const { newClipIds } = useReview();
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Seeded with the current set, so returning to Review does not scroll again.
+  const scrolledFor = useRef(newClipIds);
   const [viewMode, setViewMode] = useState<ReviewViewMode>('grid');
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const totals = generationStats?.totals;
@@ -88,11 +94,21 @@ export function SourceClipsPanel({
   const fileClipIndexes = useMemo(() => {
     const indexes = new Map<string, Map<string, number>>();
     for (const [fileId, fileSiblings] of clipsByFile) {
+      // ES2022 target: toSorted() is unavailable.
+      // react-doctor-disable-next-line react-doctor/js-tosorted-immutable
       const byStart = [...fileSiblings].sort((a, b) => a.start_sec - b.start_sec);
       indexes.set(fileId, new Map(byStart.map((candidate, index) => [candidate.clip_id, index + 1])));
     }
     return indexes;
   }, [clipsByFile]);
+
+  useEffect(() => {
+    if (scrolledFor.current === newClipIds) return;
+    scrolledFor.current = newClipIds;
+    contentRef.current
+      ?.querySelector('[data-new="true"]')
+      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [newClipIds]);
 
   const toggleGroup = (key: string) => {
     setExpandedGroups((previous) => {
@@ -103,16 +119,16 @@ export function SourceClipsPanel({
     });
   };
 
-  const renderAction = (record: ReviewClipRecord) =>
+  const toggleActionFor = (record: ReviewClipRecord) =>
     record.timelinePosition !== undefined
       ? () => onExclude(record.clip.clip_id)
       : () => onInclude(record.clip.clip_id);
 
   /** The other candidates cut from the same source file, as track ranges. */
   const fileSiblingRanges = (clip: ClipCandidate) =>
-    (clipsByFile.get(clip.file_id) ?? [])
-      .filter((candidate) => candidate.clip_id !== clip.clip_id)
-      .map((candidate) => ({ start: candidate.start_sec, end: candidate.end_sec }));
+    (clipsByFile.get(clip.file_id) ?? []).flatMap((candidate) =>
+      candidate.clip_id === clip.clip_id ? [] : [{ start: candidate.start_sec, end: candidate.end_sec }],
+    );
 
   /** Sibling ranges plus this clip's 1-based position among its file's candidates. */
   const fileContext = (clip: ClipCandidate) => {
@@ -135,6 +151,7 @@ export function SourceClipsPanel({
               clip={record.clip}
               rank={record.rank}
               decision={record.decision}
+              isNew={newClipIds.has(record.clip.clip_id)}
               projectId={projectId}
               draftPosition={record.timelinePosition}
               versionLabels={record.versionLabels}
@@ -145,7 +162,7 @@ export function SourceClipsPanel({
               similarLooksExpanded={expandedGroups.has(key)}
               onToggleSimilarLooks={() => toggleGroup(key)}
               mediaUrl={projectId ? buildVideoMediaUrl(projectId, record.clip.file_id) : undefined}
-              onToggleInclude={renderAction(record)}
+              onToggleInclude={toggleActionFor(record)}
             />
           );
         };
@@ -168,12 +185,13 @@ export function SourceClipsPanel({
             clip={record.clip}
             rank={record.rank}
             decision={record.decision}
+            isNew={newClipIds.has(record.clip.clip_id)}
             timelinePosition={record.timelinePosition}
             versionLabels={record.versionLabels}
             siblingRanges={siblingRanges}
             fileClipIndex={fileClipIndex}
             fileClipCount={fileClipCount}
-            onToggleInclude={renderAction(record)}
+            onToggleInclude={toggleActionFor(record)}
           />
         );
       })}
@@ -189,10 +207,11 @@ export function SourceClipsPanel({
             clip={record.clip}
             rank={record.rank}
             decision={record.decision}
+            isNew={newClipIds.has(record.clip.clip_id)}
             timelinePosition={record.timelinePosition}
             versionLabels={record.versionLabels}
             siblingRanges={fileSiblingRanges(record.clip)}
-            onToggleInclude={renderAction(record)}
+            onToggleInclude={toggleActionFor(record)}
           />
         );
       })}
@@ -224,7 +243,8 @@ export function SourceClipsPanel({
           <span className="source-clips-sort">Sort <strong>Combined score</strong></span>
         </div>
       </header>
-      <div className="source-clips-content" data-review-browser data-view-mode={viewMode}>
+      <div ref={contentRef} className="source-clips-content" data-review-browser data-view-mode={viewMode}>
+          <SourceVideoStrip key={projectId} clipsByFile={clipsByFile} />
           <div className="review-browser-toolbar">
             <label className="review-filter-control">
               Minimum Overall
@@ -271,7 +291,7 @@ export function SourceClipsPanel({
             Every usable clip found in your footage. Include clips in the working Timeline or remove
             them from it; the backend Timeline Document remains authoritative. These filters only
             hide clips from this list; which clips exist is set by How clips are found on the
-            Import step.
+            Import step; Find more adds clips from one Source Video.
           </p>
           {totalCount > 0 ? (
             <div className="score-legend">

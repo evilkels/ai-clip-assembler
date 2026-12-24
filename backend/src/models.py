@@ -92,6 +92,22 @@ class ClipSuggestion(BaseModel):
     look_group: Optional[int] = None
 
 
+class FindMoreClipsRequest(BaseModel):
+    file_id: str
+    mode: Literal["more", "longer"]
+
+
+class FindMoreClipsResponse(BaseModel):
+    project_id: str
+    file_id: str
+    mode: Literal["more", "longer"]
+    # The full ranked library, not only the added clips.
+    clips: List[ClipSuggestion]
+    generation_stats: Optional[dict] = None
+    added_clip_ids: List[str]
+    added_count: int
+
+
 class TimelineSequence(BaseModel):
     total_duration_sec: float
     clips: List[str]

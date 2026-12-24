@@ -3,7 +3,7 @@ import uuid
 from dataclasses import asdict
 from dataclasses import dataclass
 from statistics import median
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Literal, Optional, Sequence, Tuple
 
 from .models import AssemblyResult, ClipSuggestion, FrameScore, TimelineSequence
 from .scoring_weights import DRONE_SCORE_WEIGHTS
@@ -13,6 +13,8 @@ from .scoring_weights import DRONE_SCORE_WEIGHTS
 LONGER_WINDOW_SCORE_TOLERANCE = 0.5
 # A Scene keeps max_clips_per_scene candidates per started minute of footage.
 SCENE_CAP_WINDOW_SEC = 60.0
+# Candidates one Find more request may add.
+FIND_MORE_LIMIT = 3
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,13 @@ def weighted_overall(frames: List[FrameScore]) -> float:
     return round(technical * 0.9 + visual * 0.1, 2)
 
 
+def sample_interval(frames: List[FrameScore]) -> float:
+    """Median gap between Frame Samples, in seconds."""
+    timestamps = [frame.timestamp for frame in frames]
+    gaps = [b - a for a, b in zip(timestamps, timestamps[1:]) if b > a]
+    return median(gaps) if gaps else 1.0
+
+
 def candidate_windows(
     frames: List[FrameScore],
     min_duration: float,
@@ -58,15 +67,13 @@ def candidate_windows(
     scene_end_sec: Optional[float] = None,
 ) -> List[CandidateWindow]:
     windows = []
-    timestamps = [frame.timestamp for frame in frames]
-    gaps = [b - a for a, b in zip(timestamps, timestamps[1:]) if b > a]
-    sample_interval = median(gaps) if gaps else 1.0
+    interval = sample_interval(frames)
     for start_index, start_frame in enumerate(frames):
         for end_index in range(start_index + 1, len(frames)):
             end_sec = frames[end_index].timestamp
             duration = end_sec - start_frame.timestamp
             if duration < min_duration and scene_end_sec is not None:
-                end_sec = min(scene_end_sec, end_sec + sample_interval)
+                end_sec = min(scene_end_sec, end_sec + interval)
                 duration = end_sec - start_frame.timestamp
             if duration > max_duration:
                 break
@@ -233,6 +240,100 @@ def _bounded_scene_pool(
     return _rank_clips(selected)
 
 
+def _group_by_scene(frames: List[FrameScore]) -> Dict[int, List[FrameScore]]:
+    by_scene: Dict[int, List[FrameScore]] = {}
+    for frame in sorted(frames, key=lambda item: item.timestamp):
+        by_scene.setdefault(frame.scene_id, []).append(frame)
+    return by_scene
+
+
+def _scene_span(
+    scene_frames: List[FrameScore],
+    bounds: Dict[int, Tuple[float, float]],
+    source_duration_sec: Optional[float],
+) -> Tuple[float, float]:
+    scene_start, scene_end = bounds.get(
+        scene_frames[0].scene_id,
+        (scene_frames[0].timestamp, source_duration_sec or scene_frames[-1].timestamp),
+    )
+    if source_duration_sec is not None:
+        scene_end = min(scene_end, source_duration_sec)
+    return scene_start, scene_end
+
+
+def _run_scene_end(
+    run: List[FrameScore],
+    bounds: Dict[int, Tuple[float, float]],
+    source_duration_sec: Optional[float],
+) -> Optional[float]:
+    """Where a steady run's Scene ends, or None when neither the Scene bounds
+    nor the Source Video duration say."""
+    scene_end = bounds.get(run[0].scene_id, (0.0, source_duration_sec or float("inf")))[1]
+    if source_duration_sec is not None:
+        scene_end = min(scene_end, source_duration_sec)
+    return scene_end if scene_end != float("inf") else None
+
+
+def find_more_clips(
+    file_id: str,
+    file_name: str,
+    frames: List[FrameScore],
+    preferences: AssemblyPreferences,
+    *,
+    mode: Literal["more", "longer"],
+    exclude: Sequence[Tuple[float, float]],
+    scene_bounds: Optional[Dict[int, Tuple[float, float]]] = None,
+    source_duration_sec: Optional[float] = None,
+    limit: int = FIND_MORE_LIMIT,
+) -> List[ClipSuggestion]:
+    """Up to `limit` new candidates for one Source Video from its cached frame
+    scores. No per-Scene or per-video cap applies: the Editor asked for more.
+
+    "more" stays within the library's duration range and avoids every range in
+    `exclude`, topping up from unsteady footage (tagged `fallback`) when steady
+    footage runs out. "longer" returns steady windows longer than the maximum
+    clip duration; only earlier Longer results in `exclude` block it."""
+    bounds = scene_bounds or {}
+    min_duration = preferences.min_clip_duration_sec
+    max_duration = preferences.max_clip_duration_sec
+    if mode == "longer":
+        min_duration = max_duration + sample_interval(sorted(frames, key=lambda item: item.timestamp))
+        max_duration = 2 * preferences.max_clip_duration_sec
+        exclude = [(start, end) for start, end in exclude if end - start > preferences.max_clip_duration_sec]
+
+    steady_windows: List[CandidateWindow] = []
+    for run in candidate_runs(
+        frames,
+        preferences.smoothness_threshold,
+        preferences.max_turn_rate_deg_per_sec,
+    ):
+        steady_windows.extend(
+            candidate_windows(
+                run,
+                min_duration,
+                max_duration,
+                scene_end_sec=_run_scene_end(run, bounds, source_duration_sec),
+            )
+        )
+    steady = select_windows(steady_windows, limit=limit, exclude=exclude)
+    clips = [make_clip(file_id, file_name, window) for window in steady]
+
+    if mode == "more" and len(steady) < limit:
+        any_windows: List[CandidateWindow] = []
+        for scene_frames in _group_by_scene(frames).values():
+            scene_start, scene_end = _scene_span(scene_frames, bounds, source_duration_sec)
+            if scene_end - scene_start < min_duration:
+                continue
+            any_windows.extend(candidate_windows(scene_frames, min_duration, max_duration, scene_end_sec=scene_end))
+        taken = [*exclude, *((window.start_sec, window.end_sec) for window in steady)]
+        clips.extend(
+            make_clip(file_id, file_name, window, fallback=True)
+            for window in select_windows(any_windows, limit=limit - len(steady), exclude=taken)
+        )
+
+    return sorted(clips, key=lambda clip: (-clip.overall_score, -clip.duration_sec, clip.start_sec))
+
+
 def assemble_smooth_clips(
     file_id: str,
     file_name: str,
@@ -243,23 +344,11 @@ def assemble_smooth_clips(
     source_duration_sec: Optional[float] = None,
 ) -> AssemblyResult:
     bounds = scene_bounds or {}
-    frames_by_scene: Dict[int, List[FrameScore]] = {}
-    for frame in sorted(frames, key=lambda item: item.timestamp):
-        frames_by_scene.setdefault(frame.scene_id, []).append(frame)
-
-    def scene_span(scene_id: int) -> Tuple[float, float]:
-        scene_frames = frames_by_scene[scene_id]
-        scene_start, scene_end = bounds.get(
-            scene_id,
-            (scene_frames[0].timestamp, source_duration_sec or scene_frames[-1].timestamp),
-        )
-        if source_duration_sec is not None:
-            scene_end = min(scene_end, source_duration_sec)
-        return scene_start, scene_end
+    frames_by_scene = _group_by_scene(frames)
 
     scene_caps = {}
-    for scene_id in frames_by_scene:
-        scene_start, scene_end = scene_span(scene_id)
+    for scene_id, scene_frames in frames_by_scene.items():
+        scene_start, scene_end = _scene_span(scene_frames, bounds, source_duration_sec)
         scene_caps[scene_id] = scene_cap(preferences, scene_end - scene_start)
 
     clips: List[ClipSuggestion] = []
@@ -269,14 +358,11 @@ def assemble_smooth_clips(
         preferences.smoothness_threshold,
         preferences.max_turn_rate_deg_per_sec,
     ):
-        scene_end = bounds.get(run[0].scene_id, (0.0, source_duration_sec or float("inf")))[1]
-        if source_duration_sec is not None:
-            scene_end = min(scene_end, source_duration_sec)
         windows = candidate_windows(
             run,
             preferences.min_clip_duration_sec,
             preferences.max_clip_duration_sec,
-            scene_end_sec=scene_end if scene_end != float("inf") else None,
+            scene_end_sec=_run_scene_end(run, bounds, source_duration_sec),
         )
         limit = scene_caps[run[0].scene_id]
         selected_windows = select_windows(windows, limit=limit)
@@ -293,7 +379,7 @@ def assemble_smooth_clips(
     for scene_id, scene_frames in frames_by_scene.items():
         if scene_id in scenes_with_candidates:
             continue
-        scene_start, scene_end = scene_span(scene_id)
+        scene_start, scene_end = _scene_span(scene_frames, bounds, source_duration_sec)
         if scene_end - scene_start < preferences.min_clip_duration_sec:
             continue
         fallback_windows = candidate_windows(

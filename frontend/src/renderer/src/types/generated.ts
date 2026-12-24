@@ -92,6 +92,21 @@ export interface DiagnosticsResult {
   elapsed_sec: number;
   failure?: AiFailure | null;
 }
+export interface FindMoreClipsRequest {
+  file_id: string;
+  mode: "more" | "longer";
+}
+export interface FindMoreClipsResponse {
+  project_id: string;
+  file_id: string;
+  mode: "more" | "longer";
+  clips: ClipSuggestion[];
+  generation_stats?: {
+    [k: string]: unknown;
+  } | null;
+  added_clip_ids: string[];
+  added_count: number;
+}
 export interface FrameSample {
   timestamp: number;
   frame_path: string;

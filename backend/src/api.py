@@ -30,7 +30,7 @@ load_dotenv()
 
 from . import analysis_service
 from .assembly_profiles import FORMATS, AssemblyProfile, FormatName, build_draft_timeline
-from .clip_assembly import AssemblyPreferences, assemble_smooth_clips
+from .clip_assembly import AssemblyPreferences, assemble_smooth_clips, find_more_clips
 from .embeddings import default_embedding_provider
 from .export_engine import (
     choose_timeline_fps,
@@ -45,7 +45,7 @@ from .ai_engines import get_engine
 from .ai_engines.engine import PING_TIMEOUT_SEC
 from .ai_engines.types import AiFailure, AiRequest, AiReply
 from .frame_extraction import extract_frames
-from .models import FrameScore
+from .models import FindMoreClipsRequest, FrameScore
 from .motion_analysis import (
     FFmpegVidstabCapability,
     ffmpeg_supports_vidstab,
@@ -944,6 +944,76 @@ async def regenerate_draft(project_id: str, request: DraftRequest):
     }
 
 
+def _cached_scores(entry: dict) -> tuple[list[FrameScore], dict[int, tuple[float, float]]]:
+    """One Source Video's cached Frame Samples and Scene bounds."""
+    frames = [FrameScore.model_validate(frame) for frame in entry.get("frames", [])]
+    scene_bounds = {
+        int(scene_id): (float(bounds[0]), float(bounds[1]))
+        for scene_id, bounds in (entry.get("scene_bounds") or {}).items()
+        if isinstance(bounds, list) and len(bounds) == 2
+    }
+    return frames, scene_bounds
+
+
+@app.post("/projects/{project_id}/clips/find-more")
+async def find_more(project_id: str, request: FindMoreClipsRequest):
+    """Append Candidate Clips for one Source Video from cached analysis. The
+    Timeline, decisions and Undo History are left alone, so the Timeline
+    controller is deliberately not invalidated."""
+    project = projects.get(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    video = next((v for v in project.get("videos", []) if v["file_id"] == request.file_id), None)
+    if video is None:
+        raise HTTPException(status_code=404, detail="Source Video not found")
+    # A running analysis or AI scoring writes its own library snapshot back
+    # when it finishes, which would drop anything appended here.
+    if (project.get("analysis_progress") or {}).get("phase") == "analyzing":
+        raise HTTPException(status_code=409, detail="Analysis already in progress for this project")
+    entry = ((project.get("frame_scores") or {}).get("per_file") or {}).get(request.file_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Analyze this video first; its cached frame scores are not available",
+        )
+
+    clips = deepcopy(project.get("clips", []))
+    generation_stats = deepcopy(project.get("generation_stats"))
+    frames, scene_bounds = _cached_scores(entry)
+    found = find_more_clips(
+        request.file_id,
+        video["file_name"],
+        frames,
+        preferences_from_request((generation_stats or {}).get("preferences") or {}),
+        mode=request.mode,
+        exclude=[(clip["start_sec"], clip["end_sec"]) for clip in clips if clip["file_id"] == request.file_id],
+        scene_bounds=scene_bounds,
+        source_duration_sec=entry.get("source_duration_sec"),
+    )
+    existing_ids = {clip["clip_id"] for clip in clips}
+    added = [clip.model_dump() for clip in found if clip.clip_id not in existing_ids]
+    if added:
+        enrich_clips_with_source_metadata({"clips": added, "videos": project["videos"]})
+        clips.extend(added)
+        analysis_service.assign_cached_look_groups(clips, project)
+        clips.sort(key=lambda clip: clip["overall_score"], reverse=True)
+        if generation_stats:
+            for counts in (generation_stats.get("per_file", {}).get(request.file_id), generation_stats.get("totals")):
+                if counts is not None:
+                    for key in ("candidates_generated", "candidates_kept"):
+                        counts[key] = counts.get(key, 0) + len(added)
+        persist_project_results(project_id, updates={"clips": clips, "generation_stats": generation_stats})
+    return {
+        "project_id": project_id,
+        "file_id": request.file_id,
+        "mode": request.mode,
+        "clips": clips,
+        "generation_stats": generation_stats,
+        "added_clip_ids": [clip["clip_id"] for clip in added],
+        "added_count": len(added),
+    }
+
+
 @app.post("/projects/{project_id}/clips/rederive")
 async def rederive_clips(project_id: str, preferences: dict = Body(default_factory=dict)):  # noqa: B008
     if project_id not in projects:
@@ -961,12 +1031,7 @@ async def rederive_clips(project_id: str, preferences: dict = Body(default_facto
         video = videos_by_id.get(file_id)
         if video is None:
             continue
-        frames = [FrameScore.model_validate(frame) for frame in entry.get("frames", [])]
-        scene_bounds = {
-            int(scene_id): (float(bounds[0]), float(bounds[1]))
-            for scene_id, bounds in (entry.get("scene_bounds") or {}).items()
-            if isinstance(bounds, list) and len(bounds) == 2
-        }
+        frames, scene_bounds = _cached_scores(entry)
         result = assemble_smooth_clips(
             file_id=file_id,
             file_name=video["file_name"],

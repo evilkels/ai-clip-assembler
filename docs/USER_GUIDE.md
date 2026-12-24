@@ -68,6 +68,38 @@ Candidate Clips can be shown as **Grid** cards, a compact **List**, or a
 Timeline membership; List and Filmstrip use static poster surfaces so opening
 Review does not eagerly mount a video for every candidate.
 
+### Find more clips
+
+**Source videos**, at the top of **Your clips**, lists every Source Video with
+its clip count. **Find more** adds up to three Candidate Clips from that video.
+Click it again for more.
+
+- **More clips** looks for footage that no clip of that video covers yet,
+  within your shortest and longest clip settings. Steady stretches come first.
+  When they run out, you get less steady ones, with their real scores and
+  marked as fallback.
+- **Longer clips** looks for steady stretches longer than your longest clip
+  setting, up to twice that length. A longer clip can contain a shorter one you
+  already have. The automatic draft never uses both. After **Longer clips**,
+  though, rule-based Suggested cuts and AI Versions may pick a longer clip and
+  its shorter sibling, and you can add both to the Timeline yourself. Then the
+  same footage plays twice.
+
+New clips carry a **New** chip until your next Find more. Find more uses the
+analysis already on disk, so it is quick and calls no AI; the new clips are
+scored by the local rules even if the others were AI-scored. Your Timeline,
+include and exclude choices and Undo history stay as they are. Suggested cuts
+made earlier are marked as out of date, because there are now more clips to
+choose from. Analyzing that video again, or regenerating clips on Import,
+rebuilds its clips and can drop the ones Find more added.
+
+**Find more** is unavailable while analysis or AI scoring runs. If you choose it
+then, nothing is added and the status line says why; try again when the run has
+finished.
+
+A video you have not analyzed yet has **Find more** switched off: analyze it on
+the Import step first.
+
 ### Scripting in Review
 
 Script mode gives you a Resolve-console-like way to edit the Timeline with Lua.

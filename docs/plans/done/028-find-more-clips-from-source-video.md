@@ -15,6 +15,8 @@ plan_status: done
 > **This file remains the authoritative step-level specification for that
 > phase** — it is filed here because it is closed as a standalone plan, not
 > because it is implemented. None of the work below has been done.
+>
+> Replaced by [019](../019-clip-library-generation-and-expansion.md) on 2026-12-24.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use
 > `subagent-driven-development` (recommended) or `executing-plans` to implement

@@ -417,7 +417,7 @@ test('Review has one view-only smoothness control and hides nothing by default',
   await expect(browser.locator('[data-review-clip="seed-low"]')).toBeVisible();
   await expect(
     page.getByText(
-      'These filters only hide clips from this list; which clips exist is set by How clips are found on the Import step.',
+      'These filters only hide clips from this list; which clips exist is set by How clips are found on the Import step; Find more adds clips from one Source Video.',
     ),
   ).toBeVisible();
 });

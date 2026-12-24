@@ -2992,6 +2992,27 @@ a {
   white-space: nowrap;
 }
 
+.clip-new-chip {
+  flex: none;
+  align-self: center;
+  width: fit-content;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* On a grid card it sits on the thumbnail, so it cannot crowd out the file name. */
+.clip-thumb > .clip-new-chip {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+}
+
 .clip-look-group-badge {
   flex: none;
   font-size: 10px;
@@ -4327,6 +4348,84 @@ a {
 }
 
 .source-clips-sort strong { color: var(--text); font-weight: 600; }
+
+.find-more-sources h3 {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font: 450 11px var(--font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.find-more-sources ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.find-more-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.find-more-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.find-more-count {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.find-more-control {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+}
+
+.find-more-control > .btn[aria-disabled='true'] { opacity: .6; cursor: default; }
+
+.find-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+}
+
+.find-more-menu > button {
+  padding: 6px 10px;
+  border-radius: 4px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.find-more-menu > button:hover { background: var(--bg-3); }
+
+.find-more-status {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.find-more-status:empty { margin: 0; }
 
 .source-clips-content {
   gap: 14px;

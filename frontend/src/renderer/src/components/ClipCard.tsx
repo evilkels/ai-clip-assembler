@@ -18,6 +18,8 @@ interface Props {
   clip: ClipCandidate;
   rank: number;
   decision: ClipDecision;
+  /** Added by the latest Find more. */
+  isNew?: boolean;
   projectId: string | null;
   mediaUrl?: string;
   /** 1-based position in the current timeline, or undefined if not in the draft. */
@@ -56,6 +58,7 @@ export function ClipCard({
   clip,
   rank,
   decision,
+  isNew = false,
   projectId,
   mediaUrl,
   draftPosition,
@@ -67,6 +70,8 @@ export function ClipCard({
   similarLooksExpanded = false,
   onToggleSimilarLooks,
   onToggleInclude,
+  // The useState-vs-useReducer shape is a deliberate defer owned by the react-doctor-triage plan.
+  // react-doctor-disable-next-line react-doctor/prefer-useReducer
 }: Props) {
   const cls = ['clip-card', decision === 'included' ? 'included' : decision === 'excluded' ? 'excluded' : ''].join(' ');
   const verdict = verdictFor(clip.scores.overall);
@@ -167,9 +172,10 @@ export function ClipCard({
   };
 
   return (
-    <div className={cls} style={accentStyle}>
+    <div className={cls} style={accentStyle} data-new={isNew || undefined}>
       <div className="clip-thumb">
         <span className="clip-thumb-rank">#{rank}</span>
+        {isNew && <span className="clip-new-chip">New</span>}
         {draftPosition !== undefined && (
           <span className="clip-thumb-draft" title="Position in the current timeline">
             ◆ Timeline #{draftPosition}

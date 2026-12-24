@@ -67,10 +67,10 @@ function SourceVideoRow({ video, clipCount, analyzed, pending, onChoose }: Sourc
   };
 
   return (
-    <li className="source-video-row">
-      <span className="source-video-name" title={video.file_name}>{video.file_name}</span>
-      <span className="source-video-count">{clipCountLabel(clipCount)}</span>
-      <div ref={findRef} className="source-video-find">
+    <li className="find-more-row">
+      <span className="find-more-name" title={video.file_name}>{video.file_name}</span>
+      <span className="find-more-count">{clipCountLabel(clipCount)}</span>
+      <div ref={findRef} className="find-more-control">
         <button
           ref={buttonRef}
           type="button"
@@ -92,7 +92,7 @@ function SourceVideoRow({ video, clipCount, analyzed, pending, onChoose }: Sourc
         {open ? (
           <div
             ref={menuRef}
-            className="source-video-menu"
+            className="find-more-menu"
             role="menu"
             tabIndex={-1}
             aria-label={`Find more in ${video.file_name}`}
@@ -138,7 +138,7 @@ export function SourceVideoStrip({ clipsByFile }: { clipsByFile: Map<string, Cli
   };
 
   return (
-    <div className="source-video-strip" data-testid="source-video-strip">
+    <div className="find-more-sources" data-testid="source-video-strip">
       <h3>Source videos</h3>
       <ul>
         {uploadedVideos.map((video) => (
@@ -153,7 +153,7 @@ export function SourceVideoStrip({ clipsByFile }: { clipsByFile: Map<string, Cli
           />
         ))}
       </ul>
-      <p className="source-video-status" role="status" aria-live="polite">{status}</p>
+      <p className="find-more-status" role="status" aria-live="polite">{status}</p>
     </div>
   );
 }
